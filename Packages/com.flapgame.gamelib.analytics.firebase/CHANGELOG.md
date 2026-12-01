@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.2] - Unreleased
+## [0.9.3] - 2026-12-01
 - The sink is not installed (and Firebase Analytics not started) while local tracking is active on this device
   (`LocalTracking.SuppressesOnline`), so test events do not reach the production property.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.2] - Unreleased
+## [0.9.3] - 2026-12-01
 - `ILocalTracking` and `LocalTracking.SuppressesOnline` / `SuppressesAttribution`: the contract the new local tracking
   module (`analytics.local`) registers when a session runs on a test device, so the online sinks can stay off. Nothing
   registers it in a normal build and every sink installs as before.

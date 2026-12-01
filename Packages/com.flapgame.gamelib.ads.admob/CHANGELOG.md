@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.3] - 2026-12-01
 - Fix: AdMob's native validator reported "Assets can not be placed on top of another asset" on an expanded
   `NativeCollapsible` (AdChoices lay on the media). The same overlap was in `NativeInterstitial`, and on a 50 dp bar
   the CTA reached under AdChoices. Android and iOS:

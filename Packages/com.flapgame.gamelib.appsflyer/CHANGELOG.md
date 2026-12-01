@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.2] - Unreleased
+## [0.9.3] - 2026-12-01
 - AppsFlyer stays off while local tracking is active **and** its `Suppress Attribution` is on - off by default, so a
   test install still attributes like a real one.
 

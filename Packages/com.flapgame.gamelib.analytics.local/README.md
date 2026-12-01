@@ -8,7 +8,7 @@ nothing - it can stay in a shipped build.
 Install from **GameLib > Setup > Analytics - Local** (it only needs the Unity Web Request and Android JNI modules).
 
 ```
-https://github.com/flap-game/GameLib.git?path=Packages/com.flapgame.gamelib.analytics.local#v0.9.1
+https://github.com/flap-game/GameLib.git?path=Packages/com.flapgame.gamelib.analytics.local#v0.9.3
 ```
 
 ## When it turns on
