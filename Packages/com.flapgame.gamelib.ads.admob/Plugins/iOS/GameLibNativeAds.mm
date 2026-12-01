@@ -143,24 +143,28 @@ static const CGFloat GLNABadgeInset = 2.0;   // badge offset from the ad view's 
 static const CGFloat GLNABadgeGap = 4.0;     // space between the badge and the asset row on its right
 
 // `inLine`: the 24x16pt badge of a one-line bar, placed in the text line right after the headline.
-// AdChoices in the top-right corner of the content (inside the safe area), not the SDK's default corner of the ad view,
-// which spans the full screen width: in landscape the top of an expanded collapsible or of the interstitial is level
-// with the Dynamic Island / notch. In portrait the two corners are the same. Bars at the bottom keep the SDK's corner
-// (below the island; the content's corner would be over the CTA). Set before -setNativeAd:, as the SDK requires.
-static NSLayoutConstraint *GLNAPlaceAdChoices(GADNativeAdView *adView, NSLayoutYAxisAnchor *top, NSLayoutXAxisAnchor *trailing)
+// Height of the strip above the media (expanded collapsible in portrait, interstitial): it holds the AD badge (left)
+// and AdChoices (right), so neither lies on the media - AdMob's native validator rejects an asset on top of another
+// one. Also the gap a row at the top of the ad (banner, collapsed bar) keeps from the content's right edge, so its
+// CTA does not reach under AdChoices.
+static const CGFloat GLNATopStrip = 20.0;
+
+// AdChoices in a view of our own, in the top-right corner of the content (inside the safe area), in every format -
+// not the SDK's overlay in the corner of the ad view: its place is then known and the layouts keep every asset clear
+// of it, and the ad view spans the full screen width, so in landscape its corner is level with the Dynamic Island /
+// notch. Set before -setNativeAd:, as the SDK requires.
+static void GLNAPlaceAdChoices(GADNativeAdView *adView, NSLayoutYAxisAnchor *top, NSLayoutXAxisAnchor *trailing)
 {
     GADAdChoicesView *choices = [[GADAdChoicesView alloc] init];
     choices.translatesAutoresizingMaskIntoConstraints = NO;
     [adView addSubview:choices];
-    NSLayoutConstraint *trailingConstraint = [choices.trailingAnchor constraintEqualToAnchor:trailing];
     [NSLayoutConstraint activateConstraints:@[
         [choices.topAnchor constraintEqualToAnchor:top],
-        trailingConstraint,
+        [choices.trailingAnchor constraintEqualToAnchor:trailing],
         [choices.widthAnchor constraintEqualToConstant:15.0],
         [choices.heightAnchor constraintEqualToConstant:15.0],
     ]];
     adView.adChoicesView = choices;
-    return trailingConstraint;
 }
 
 // The bar's content between the left and right safe-area insets (the notch / Dynamic Island side in landscape). Both
@@ -839,14 +843,16 @@ typedef NS_ENUM(NSInteger, GLNAShownFormat) {
 @property (nonatomic, strong) NSLayoutConstraint *heightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *rowHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *rowLeadingCompact;  // collapsible: row right of the AD badge
-@property (nonatomic, strong) NSLayoutConstraint *rowLeadingFull;     // collapsible expanded: badge sits over the media
+@property (nonatomic, strong) NSLayoutConstraint *rowLeadingFull;     // collapsible expanded in portrait: row under the media
+@property (nonatomic, strong) NSLayoutConstraint *rowTrailingCompact; // collapsible: row ends left of AdChoices
+@property (nonatomic, strong) NSLayoutConstraint *rowTrailingFull;    // collapsible expanded in portrait: row under the media
+@property (nonatomic, strong) NSLayoutConstraint *mediaTopConstraint; // collapsible: GLNATopStrip while expanded in portrait
 @property (nonatomic, strong) NSLayoutConstraint *rowHostLeadingFull; // collapsible: row across the whole ad
 @property (nonatomic, strong) NSLayoutConstraint *rowHostLeadingSide; // collapsible expanded in landscape: row right of the media
 @property (nonatomic, assign) CGFloat collapsedHeight;
 @property (nonatomic, assign) BOOL expanded;
 @property (nonatomic, strong) UIView *rowHost;           // collapsible: holds the row (or the info column)
 @property (nonatomic, strong) UIView *cornerBadge;       // banner / collapsible: "AD" in the top-left corner
-@property (nonatomic, strong) NSLayoutConstraint *adChoicesTrailing; // collapsible: AdChoices' right edge
 @property (nonatomic, strong) UIStackView *side;         // collapsible expanded in landscape: header / body / CTA column
 @property (nonatomic, strong) NSTimer *collapseButtonTimer;
 @property (nonatomic, strong) GLNAInterstitialController *interstitial;
@@ -1011,7 +1017,8 @@ static UIView *GLNAMakeChip(UILabel *label, UIColor *textColor)
         [adView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [adView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
 
-        [media.topAnchor constraintEqualToAnchor:adView.topAnchor],
+        // the media starts under a strip holding the AD badge (left) and AdChoices (right)
+        [media.topAnchor constraintEqualToAnchor:adView.topAnchor constant:GLNATopStrip],
         [media.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [media.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [media.bottomAnchor constraintEqualToAnchor:panel.topAnchor constant:-8.0],
@@ -1025,7 +1032,7 @@ static UIView *GLNAMakeChip(UILabel *label, UIColor *textColor)
         [content.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
         [content.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12.0],
 
-        [badge.topAnchor constraintEqualToAnchor:adView.topAnchor constant:6.0],
+        [badge.topAnchor constraintEqualToAnchor:adView.topAnchor constant:GLNABadgeInset],
         [badge.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:6.0],
     ]];
     GLNAPlaceAdChoices(adView, adView.topAnchor, safe.trailingAnchor);
@@ -1337,6 +1344,9 @@ static UIView *GLNAMakeChip(UILabel *label, UIColor *textColor)
     state.rowHeightConstraint = nil;
     state.rowLeadingCompact = nil;
     state.rowLeadingFull = nil;
+    state.rowTrailingCompact = nil;
+    state.rowTrailingFull = nil;
+    state.mediaTopConstraint = nil;
     state.rowHostLeadingFull = nil;
     state.rowHostLeadingSide = nil;
 
@@ -1501,7 +1511,8 @@ static UIView *GLNAMakeChip(UILabel *label, UIColor *textColor)
         // The row starts right of the AD badge so the badge never covers the icon / text (one-line: no corner badge).
         row.oneLine ? [row.stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:8.0]
                     : [row.stack.leadingAnchor constraintEqualToAnchor:badge.trailingAnchor constant:GLNABadgeGap],
-        [row.stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-8.0],
+        // ... and ends left of AdChoices (the content's top-right corner), so the CTA is not under it.
+        [row.stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-GLNATopStrip],
         [row.stack.topAnchor constraintGreaterThanOrEqualToAnchor:content.topAnchor constant:4.0],
         [row.stack.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-4.0],
         [row.stack.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
@@ -1509,6 +1520,8 @@ static UIView *GLNAMakeChip(UILabel *label, UIColor *textColor)
         [badge.topAnchor constraintEqualToAnchor:content.topAnchor constant:GLNABadgeInset],
         [badge.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:GLNABadgeInset],
     ]];
+
+    GLNAPlaceAdChoices(adView, content.topAnchor, content.trailingAnchor);
 
     GLNAFillRow(row, ad, NO, NO);
     GLNARegisterRow(adView, row);
@@ -1538,12 +1551,12 @@ static const CGFloat GLNAMinMediaSide = 120.0;
 static const CGFloat GLNACollapseButtonTop = 20.0;
 static const CGFloat GLNACollapseButtonTouch = 44.0;
 
-// Portrait: media above the row, so the ad is at least row + 120pt. Landscape: media column left of the row, the
-// full ad height, so the ad is at least 120pt.
+// Portrait: the strip of the AD badge and AdChoices, the media, then the row, so the ad is at least strip + 120pt +
+// row. Landscape: media column left of the row, the full ad height, so the ad is at least 120pt.
 - (CGFloat)expandedHeightFor:(CGFloat)collapsed screenHeight:(CGFloat)screenHeight landscape:(BOOL)landscape
 {
     CGFloat height = MAX(collapsed, floor(screenHeight * 0.45));
-    return MAX(height, landscape ? GLNAMinMediaSide : MAX(collapsed, 76.0) + GLNAMinMediaSide);
+    return MAX(height, landscape ? GLNAMinMediaSide : GLNATopStrip + GLNAMinMediaSide + MAX(collapsed, 76.0));
 }
 
 // Expanded portrait: the row under the media. (Expanded landscape uses the info column, GLNAEnterSide.)
@@ -1552,16 +1565,19 @@ static const CGFloat GLNACollapseButtonTouch = 44.0;
     return MIN(MAX(collapsed, 76.0), expanded);
 }
 
-// Row inside the collapsible's rowHost: right of the AD badge (collapsed) or across the host (expanded portrait).
+// Row inside the collapsible's rowHost: between the AD badge and AdChoices (collapsed: the row is the top of the ad)
+// or across the host (expanded portrait: under the media).
 static void GLNAPinRow(GLNAState *state, BOOL full)
 {
     GLNARow *row = state.row;
     UIView *rowHost = state.rowHost;
     state.rowLeadingCompact = [row.stack.leadingAnchor constraintEqualToAnchor:state.cornerBadge.trailingAnchor constant:GLNABadgeGap];
     state.rowLeadingFull = [row.stack.leadingAnchor constraintEqualToAnchor:rowHost.leadingAnchor constant:8.0];
+    state.rowTrailingCompact = [row.stack.trailingAnchor constraintEqualToAnchor:rowHost.trailingAnchor constant:-GLNATopStrip];
+    state.rowTrailingFull = [row.stack.trailingAnchor constraintEqualToAnchor:rowHost.trailingAnchor constant:-8.0];
     [NSLayoutConstraint activateConstraints:@[
         full ? state.rowLeadingFull : state.rowLeadingCompact,
-        [row.stack.trailingAnchor constraintEqualToAnchor:rowHost.trailingAnchor constant:-8.0],
+        full ? state.rowTrailingFull : state.rowTrailingCompact,
         [row.stack.topAnchor constraintGreaterThanOrEqualToAnchor:rowHost.topAnchor constant:4.0],
         [row.stack.bottomAnchor constraintLessThanOrEqualToAnchor:rowHost.bottomAnchor constant:-4.0],
         [row.stack.centerYAnchor constraintEqualToAnchor:rowHost.centerYAnchor],
@@ -1745,6 +1761,10 @@ static void GLNALeaveSide(GLNAState *state)
     GLNAInsetSides(content, host);
     NSLayoutConstraint *heightConstraint = [content.heightAnchor constraintEqualToConstant:expanded ? expandedHeight : collapsed];
     BOOL side = landscape && expanded;
+    // Expanded in portrait the media starts under the strip of the AD badge and AdChoices. (Landscape: AdChoices is
+    // over the info column.) Collapsed the media has no height, so no strip.
+    NSLayoutConstraint *mediaTop = [media.topAnchor constraintEqualToAnchor:content.topAnchor
+                                                                   constant:expanded && !landscape ? GLNATopStrip : 0.0];
     // Expanded in landscape the host is the info column right of the media, the ad's full height.
     NSLayoutConstraint *rowHeight = [rowHost.heightAnchor constraintEqualToConstant:side ? expandedHeight : expanded ? expandedRow : collapsed];
     // The row spans the ad, except expanded in landscape where it sits right of the media column.
@@ -1769,7 +1789,7 @@ static void GLNALeaveSide(GLNAState *state)
         [rowHost.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
         rowHeight,
 
-        [media.topAnchor constraintEqualToAnchor:content.topAnchor],
+        mediaTop,
         [media.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
 
         [badge.topAnchor constraintEqualToAnchor:content.topAnchor constant:GLNABadgeInset],
@@ -1780,9 +1800,8 @@ static void GLNALeaveSide(GLNAState *state)
         [collapseButton.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-GLNACollapseButtonTop],
     ]];
 
-    // expanded: in the content's corner; collapsed (a bar at the bottom): the ad view's corner, clear of the CTA
-    state.adChoicesTrailing = GLNAPlaceAdChoices(adView, content.topAnchor,
-                                                 expanded ? content.trailingAnchor : adView.trailingAnchor);
+    GLNAPlaceAdChoices(adView, content.topAnchor, content.trailingAnchor);
+    state.mediaTopConstraint = mediaTop;
     state.adView = adView;
     state.row = row;
     state.rowHost = rowHost;
@@ -1790,7 +1809,8 @@ static void GLNALeaveSide(GLNAState *state)
     GLNAFillRow(row, ad, YES, YES);
     if (!expanded)
         GLNASetRowCompact(row, ad, YES);
-    // Collapsed, the row starts right of the AD badge (no asset under it); expanded, the badge sits over the media.
+    // Collapsed, the row sits between the AD badge and AdChoices (no asset under them); expanded in portrait both are
+    // in the strip above the media.
     if (side)
     {
         GLNAEnterSide(state, expandedHeight);
@@ -1896,13 +1916,10 @@ static void GLNALeaveSide(GLNAState *state)
     {
         state.rowLeadingFull.active = NO;
         state.rowLeadingCompact.active = YES;
+        state.rowTrailingFull.active = NO;
+        state.rowTrailingCompact.active = YES;
     }
-    if (state.adChoicesTrailing != nil && adView.adChoicesView != nil)
-    {
-        state.adChoicesTrailing.active = NO;
-        state.adChoicesTrailing = [adView.adChoicesView.trailingAnchor constraintEqualToAnchor:adView.trailingAnchor];
-        state.adChoicesTrailing.active = YES;
-    }
+    state.mediaTopConstraint.constant = 0.0; // the media shrinks to nothing: no strip above it
     GLNASizeRow(row, state.collapsedHeight); // back to the bar's sizes (fonts, icon, CTA, which lines fit)
     state.rowHostLeadingSide.active = NO; // deactivate before activating: never two leading constraints at once
     state.rowHostLeadingFull.active = YES;

@@ -43,6 +43,7 @@ import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.OnPaidEventListener;
 import com.google.android.gms.ads.ResponseInfo;
 import com.google.android.gms.ads.VideoOptions;
+import com.google.android.gms.ads.nativead.AdChoicesView;
 import com.google.android.gms.ads.nativead.MediaView;
 import com.google.android.gms.ads.nativead.NativeAd;
 import com.google.android.gms.ads.nativead.NativeAdOptions;
@@ -242,6 +243,7 @@ public final class GameLibNativeAds {
         ImageView icon;
         LinearLayout textColumn;
         TextView cornerBadge;        // banner / collapsible: "AD" in the ad view's top-left corner
+        View adChoices;              // AdChoices, placed by GameLib in the ad view's top-right corner
         TextView inlineBadge;        // one-line bars (< 40dp): "AD" right after the headline instead
         TextView headline;
         TextView body;
@@ -505,6 +507,7 @@ public final class GameLibNativeAds {
         v.content.addView(v.row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
         v.cornerBadge = createAdBadge(activity);
         v.adView.addView(v.cornerBadge, badgeParams(activity));
+        addAdChoices(activity, v);
 
         int heightPx = dp(activity, heightDp);
         v.collapsedDp = heightDp; // banner: the bar height
@@ -525,6 +528,27 @@ public final class GameLibNativeAds {
     private static final int COLLAPSIBLE_Z_DP = 16;
     /** AdMob's minimum media view size for video, both sides. */
     private static final int MIN_MEDIA_DP = 120;
+    /** Side of the AdChoices view GameLib places in the ad view's top-right corner. */
+    private static final int ADCHOICES_DP = 15;
+    /**
+     * Height of the strip above the media (expanded collapsible in portrait, interstitial): it holds the AD badge
+     * (left) and AdChoices (right), so neither lies on the media - AdMob's native validator rejects an asset on top
+     * of another one. Also the gap a row at the top of the ad view (banner, collapsed bar) keeps from the right edge,
+     * so its CTA does not reach under AdChoices.
+     */
+    private static final int TOP_STRIP_DP = 20;
+
+    /**
+     * AdChoices in a view of our own in the ad view's top-right corner, instead of the SDK's overlay: its place is
+     * then known, and the layouts keep every asset clear of it. Call before setNativeAd.
+     */
+    private static void addAdChoices(Context ctx, Views v) {
+        AdChoicesView choices = new AdChoicesView(ctx);
+        int side = dp(ctx, ADCHOICES_DP);
+        v.adView.addView(choices, new FrameLayout.LayoutParams(side, side, Gravity.TOP | Gravity.RIGHT));
+        v.adView.setAdChoicesView(choices);
+        v.adChoices = choices;
+    }
 
     private static Views buildCollapsible(Activity activity, ViewGroup content, int collapsedDp,
                                           boolean startExpanded, Colors c) {
@@ -534,9 +558,10 @@ public final class GameLibNativeAds {
         int screenH = content.getHeight() > 0 ? content.getHeight() : screenHeightPx(activity);
         int screenW = content.getWidth() > 0 ? content.getWidth() : screenWidthPx(activity);
         v.landscape = screenW > screenH;
-        // the media must stay >= 120x120dp (AdMob's video minimum): in landscape it is the full ad height
+        // the media must stay >= 120x120dp (AdMob's video minimum): in landscape it is the full ad height, in
+        // portrait what the top strip and the row leave
         v.expandedPx = Math.max(v.collapsedPx, Math.max(Math.round(screenH * 0.45f),
-                v.landscape ? dp(activity, MIN_MEDIA_DP) : 0));
+                dp(activity, v.landscape ? MIN_MEDIA_DP : TOP_STRIP_DP + MIN_MEDIA_DP + expandedRowDp(collapsedDp))));
         // landscape: media column on the left (16:9 of the ad height, at most half the width), row on the right
         v.mediaWidthPx = Math.max(dp(activity, MIN_MEDIA_DP), Math.min(Math.round(v.expandedPx * 16f / 9f), screenW / 2));
         v.expanded = startExpanded;
@@ -582,6 +607,7 @@ public final class GameLibNativeAds {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         v.cornerBadge = createAdBadge(activity);
         v.adView.addView(v.cornerBadge, badgeParams(activity));
+        addAdChoices(activity, v);
 
         column.addView(v.adView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 v.expanded ? v.expandedPx : v.collapsedPx));
@@ -594,10 +620,15 @@ public final class GameLibNativeAds {
         return v;
     }
 
+    /** Height of the row under the media of a collapsible expanded in portrait. */
+    private static int expandedRowDp(int collapsedDp) {
+        return Math.max(collapsedDp, 76);
+    }
+
     /** Lays out the collapsible for v.expanded (no animation); sets the ad view height. */
     private static void applyCollapsibleState(Context ctx, Views v) {
         if (v.expanded) {
-            int rowDp = Math.max(v.collapsedDp, 76);
+            int rowDp = expandedRowDp(v.collapsedDp);
             int rowPx = Math.min(dp(ctx, rowDp), v.expandedPx);
             setMediaAttached(v, true);
             v.mediaBox.setVisibility(View.VISIBLE);
@@ -628,9 +659,15 @@ public final class GameLibNativeAds {
     private static void arrangeCollapsible(Views v, boolean expanded) {
         boolean side = expanded && v.landscape;
         v.content.setOrientation(side ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        v.mediaBox.setLayoutParams(side
+        LinearLayout.LayoutParams mediaLp = side
                 ? new LinearLayout.LayoutParams(v.mediaWidthPx, ViewGroup.LayoutParams.MATCH_PARENT)
-                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        if (!side) {
+            // portrait: the media starts under the strip of the AD badge and AdChoices (in landscape AdChoices is
+            // over the info column, not over the media)
+            mediaLp.topMargin = dp(v.mediaBox.getContext(), TOP_STRIP_DP);
+        }
+        v.mediaBox.setLayoutParams(mediaLp);
         v.side.setLayoutParams(side
                 ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -881,7 +918,10 @@ public final class GameLibNativeAds {
         boolean rowAtTop = !oneLine && (v.mediaBox == null || v.mediaBox.getVisibility() != View.VISIBLE);
         int padV = dp(ctx, 3);
         int padH = dp(ctx, 8);
-        v.row.setPadding(rowAtTop ? dp(ctx, BADGE_MARGIN_DP + BADGE_W_DP + 4) : padH, padV, padH, padV);
+        // A row at the top of the ad view also ends left of AdChoices (top-right corner), so the CTA is not under it.
+        boolean underChoices = v.mediaBox == null || v.mediaBox.getVisibility() != View.VISIBLE;
+        v.row.setPadding(rowAtTop ? dp(ctx, BADGE_MARGIN_DP + BADGE_W_DP + 4) : padH, padV,
+                underChoices ? dp(ctx, TOP_STRIP_DP) : padH, padV);
         int innerPx = Math.max(0, rowPx - 2 * padV);
 
         // small bars: icon = bar height minus 8dp top + bottom (4dp under 40dp, e.g. a 32dp landscape smart
@@ -1175,7 +1215,10 @@ public final class GameLibNativeAds {
         v.media.setImageScaleType(ImageView.ScaleType.FIT_CENTER);
         v.mediaBox.addView(v.media, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        v.content.addView(v.mediaBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // the media starts under a strip holding the AD badge (left) and AdChoices (right)
+        LinearLayout.LayoutParams mediaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        mediaLp.topMargin = dp(ctx, TOP_STRIP_DP);
+        v.content.addView(v.mediaBox, mediaLp);
 
         final LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -1236,6 +1279,7 @@ public final class GameLibNativeAds {
         panel.addView(v.cta, ctaLp);
 
         v.adView.addView(createAdBadge(ctx), badgeParams(ctx));
+        addAdChoices(ctx, v);
         registerAssetViews(v);
 
         // Safe area: the top bar moves below the status bar / cutout, the panel clears the nav bar.
@@ -1462,7 +1506,7 @@ public final class GameLibNativeAds {
         }
     }
 
-    /** Banner / collapsible: side insets as padding of the content and offsets of the AD badge and collapse button. */
+    /** Banner / collapsible: side insets as padding of the content and offsets of the AD badge, AdChoices and collapse button. */
     private static void applyContentInsets(final Views v, final int left, final int right) {
         if (v.content.getPaddingLeft() == left && v.content.getPaddingRight() == right) {
             return;
@@ -1476,6 +1520,11 @@ public final class GameLibNativeAds {
                     FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) v.cornerBadge.getLayoutParams();
                     b.leftMargin = dp(ctx, BADGE_MARGIN_DP) + left;
                     v.cornerBadge.setLayoutParams(b);
+                }
+                if (v.adChoices != null && v.adChoices.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) v.adChoices.getLayoutParams();
+                    b.rightMargin = right;
+                    v.adChoices.setLayoutParams(b);
                 }
                 if (v.strip != null && v.strip.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                     FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) v.strip.getLayoutParams();

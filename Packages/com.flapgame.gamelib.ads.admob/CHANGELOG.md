@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+- Fix: AdMob's native validator reported "Assets can not be placed on top of another asset" on an expanded
+  `NativeCollapsible` (AdChoices lay on the media). The same overlap was in `NativeInterstitial`, and on a 50 dp bar
+  the CTA reached under AdChoices. Android and iOS:
+  - Expanded collapsible in portrait and native interstitial: the media starts 20 dp below the ad's top, under a strip
+    holding the AD badge (left) and AdChoices (right). The portrait minimum height is 20 + 120 + row, so the media
+    keeps AdMob's 120 dp video minimum (Android had no portrait minimum before).
+  - `NativeBanner` and the collapsed collapsible: the row ends 20 dp from the right edge (was 8), clear of AdChoices.
+  - GameLib places AdChoices itself in every format (a 15 dp view in the content's top-right corner, inside the safe
+    area) instead of the SDK's overlay.
+  - Expanded collapsible in landscape: unchanged (AdChoices is over the info column, not the media).
+
 ## [0.9.0] - 2026-11-06
 - NativeCollapsible and NativeBanner in landscape: the ad's background reaches both side edges of the screen (no empty
   strip next to a camera cutout); the content, the AD badge and the collapse button stay inside the safe area.
